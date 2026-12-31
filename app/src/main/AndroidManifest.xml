@@ -2,8 +2,18 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:label="MDS Voice Changer"
+        android:label="MDS SIM Voice Disguiser"
         android:allowBackup="false">
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true">
+            <meta-data
+                android:name="rikka.shizuku.client.V3_SUPPORT"
+                android:value="true"/>
+        </provider>
         <activity
             android:name=".MainActivity"
             android:exported="true">
