@@ -24,6 +24,8 @@ class MainActivity : Activity() {
     @Volatile private var pitch = 1.0f
     @Volatile private var brightness = 0.0f
     @Volatile private var robot = false
+    @Volatile private var formantProfile = 0.0f
+    @Volatile private var formantAmount = 0.0f
     private lateinit var status: TextView
     private lateinit var shizukuStatus: TextView
 
@@ -102,7 +104,7 @@ class MainActivity : Activity() {
             })
         }
         layout.addView(pitchBar)
-        layout.addView(heading("Tone shaping (DSP filter; not formant preservation)", 14f, Color.LTGRAY))
+        layout.addView(heading("Tone shaping (separate from formant resonance)", 14f, Color.LTGRAY))
         val brightnessBar = SeekBar(this).apply {
             max = 200
             progress = 100
@@ -115,6 +117,22 @@ class MainActivity : Activity() {
             })
         }
         layout.addView(brightnessBar)
+        layout.addView(heading("FORMANT SHAPING (VOCAL RESONANCE)", 16f, Color.WHITE))
+        layout.addView(heading("Independent resonance profile • experimental", 12f, Color.LTGRAY))
+        val formantBar = SeekBar(this).apply {
+            max = 200
+            progress = 100
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    formantProfile = (progress - 100) / 100f
+                    formantAmount = if (progress == 100) 0f else 0.85f
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        layout.addView(formantBar)
+        layout.addView(heading("Left: masculine resonance • Center: neutral • Right: feminine resonance", 12f, Color.LTGRAY))
         layout.addView(heading("LOCAL VOICE PREVIEW", 17f, Color.WHITE))
 
         val effects = listOf(
@@ -134,7 +152,14 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     pitch = effect.second
                     pitchBar.progress = ((effect.second - 0.5f) * 120f).toInt().coerceIn(0, 240)
-                    brightness = if (effect.first.contains("Feminine")) 0.35f else 0.0f
+                    brightness = if (effect.first.contains("Feminine")) 0.20f else 0.0f
+                    formantProfile = when {
+                        effect.first.contains("Feminine") || effect.first.contains("Child") -> 0.85f
+                        effect.first.contains("Masculine") || effect.first.contains("Deep") -> -0.85f
+                        else -> 0f
+                    }
+                    formantAmount = if (formantProfile == 0f) 0f else 0.85f
+                    formantBar.progress = ((formantProfile * 100f) + 100f).toInt().coerceIn(0, 200)
                     brightnessBar.progress = ((brightness * 100f) + 100f).toInt().coerceIn(0, 200)
                     robot = effect.third
                     status.text = "Selected: ${effect.first}"
@@ -152,7 +177,7 @@ class MainActivity : Activity() {
         })
 
         layout.addView(heading(
-            "Use headphones to reduce feedback. This is an in-app microphone monitor only; it does not change SIM or other apps’ call audio. Brightness is a tone filter, not true formant shifting.",
+            "Use headphones to reduce feedback. This is an in-app microphone monitor only; it does not change SIM or other apps’ call audio. Formant control is experimental resonance shaping, not full LPC formant-preserving pitch shift.",
             12f, Color.LTGRAY
         ))
 
@@ -238,6 +263,8 @@ class MainActivity : Activity() {
                         dsp.tone = brightness
                         dsp.robotAmount = if (robot) 0.85f else 0f
                         dsp.cartoonAmount = if (robot && pitch > 1.4f) 0.65f else 0f
+                        dsp.formantProfile = formantProfile
+                        dsp.formantAmount = formantAmount
                         dsp.process(buffer, count)
                         output.write(buffer, 0, count)
                     }
