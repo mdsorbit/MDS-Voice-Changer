@@ -2,7 +2,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:label="MDS SIM Voice Disguiser"
+        android:label="MDS Voice Disguiser"
         android:allowBackup="false">
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
