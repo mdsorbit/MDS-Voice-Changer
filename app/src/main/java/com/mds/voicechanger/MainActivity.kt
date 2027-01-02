@@ -21,6 +21,7 @@ class MainActivity : Activity() {
     private var player: AudioTrack? = null
     @Volatile private var running = false
     @Volatile private var pitch = 1.0f
+    @Volatile private var brightness = 0.0f
     @Volatile private var robot = false
     private lateinit var status: TextView
     private lateinit var shizukuStatus: TextView
@@ -86,11 +87,38 @@ class MainActivity : Activity() {
 
         status = heading("● READY", 18f, Color.GREEN)
         layout.addView(status)
+        layout.addView(heading("STUDIO CONTROLS", 17f, Color.WHITE))
+        layout.addView(heading("Pitch", 14f, Color.LTGRAY))
+        val pitchBar = SeekBar(this).apply {
+            max = 240
+            progress = 120
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    pitch = 0.5f + progress / 120f
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        layout.addView(pitchBar)
+        layout.addView(heading("Timbre brightness (not true formant shifting)", 14f, Color.LTGRAY))
+        val brightnessBar = SeekBar(this).apply {
+            max = 200
+            progress = 100
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    brightness = (progress - 100) / 100f
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        layout.addView(brightnessBar)
         layout.addView(heading("LOCAL VOICE PREVIEW", 17f, Color.WHITE))
 
         val effects = listOf(
             Triple("Normal", 1.0f, false),
-            Triple("Feminine Preview", 1.35f, false),
+            Triple("Feminine Preview", 1.25f, false),
             Triple("Masculine Preview", 0.80f, false),
             Triple("Child Preview", 1.55f, false),
             Triple("Deep Voice", 0.70f, false),
@@ -104,6 +132,9 @@ class MainActivity : Activity() {
                 text = effect.first
                 setOnClickListener {
                     pitch = effect.second
+                    pitchBar.progress = ((effect.second - 0.5f) * 120f).toInt().coerceIn(0, 240)
+                    brightness = if (effect.first.contains("Feminine")) 0.35f else 0.0f
+                    brightnessBar.progress = ((brightness * 100f) + 100f).toInt().coerceIn(0, 200)
                     robot = effect.third
                     status.text = "Selected: ${effect.first}"
                 }
@@ -120,7 +151,7 @@ class MainActivity : Activity() {
         })
 
         layout.addView(heading(
-            "Preview audio is played only inside this app. It is not sent into SIM calls.",
+            "Preview audio is played only inside this app. It is not sent into SIM calls. Brightness is a simple timbre filter, not true formant shifting.",
             12f, Color.LTGRAY
         ))
 
@@ -204,6 +235,18 @@ class MainActivity : Activity() {
                             }
                         }
                         output.setPlaybackRate((rate * pitch).roundToInt())
+                        val tone = brightness
+                        if (tone != 0f) {
+                            var low = 0f
+                            val alpha = if (tone > 0f) 0.18f else 0.55f
+                            val gain = if (tone > 0f) 1.0f + tone * 0.7f else 1.0f
+                            for (i in 0 until count) {
+                                val sample = buffer[i].toFloat()
+                                low += alpha * (sample - low)
+                                val shaped = if (tone > 0f) sample + (sample - low) * tone else low * (1.0f + tone * 0.35f)
+                                buffer[i] = (shaped * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                            }
+                        }
                         output.write(buffer, 0, count)
                     }
                 }
