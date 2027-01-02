@@ -19,6 +19,7 @@ import kotlin.math.roundToInt
 class MainActivity : Activity() {
     private var recorder: AudioRecord? = null
     private var player: AudioTrack? = null
+    @Volatile private var audioThread: Thread? = null
     @Volatile private var running = false
     @Volatile private var pitch = 1.0f
     @Volatile private var brightness = 0.0f
@@ -62,7 +63,7 @@ class MainActivity : Activity() {
                 setPadding(8, 12, 8, 12)
             }
 
-        layout.addView(heading("MDS SIM VOICE DISGUISER", 24f, Color.WHITE))
+        layout.addView(heading("MDS VOICE DISGUISER", 24f, Color.WHITE))
         layout.addView(heading("On-device voice tools • No Root", 14f, Color.LTGRAY))
 
         layout.addView(heading("SYSTEM / SHIZUKU CHECK", 17f, Color.WHITE))
@@ -151,7 +152,7 @@ class MainActivity : Activity() {
         })
 
         layout.addView(heading(
-            "Preview audio is played only inside this app. It is not sent into SIM calls. Brightness is a simple timbre filter, not true formant shifting.",
+            "Use headphones to reduce feedback. This is an in-app microphone monitor only; it does not change SIM or other apps’ call audio. Brightness is a tone filter, not true formant shifting.",
             12f, Color.LTGRAY
         ))
 
@@ -200,7 +201,9 @@ class MainActivity : Activity() {
             return
         }
 
-        thread {
+        audioThread = thread {
+            var input: AudioRecord? = null
+            var output: AudioTrack? = null
             try {
                 val rate = 44100
                 val minBuffer = AudioRecord.getMinBufferSize(
@@ -208,12 +211,12 @@ class MainActivity : Activity() {
                     AudioFormat.ENCODING_PCM_16BIT
                 )
                 if (minBuffer <= 0) throw Exception("Microphone unavailable")
-                val input = AudioRecord(
+                input = AudioRecord(
                     MediaRecorder.AudioSource.MIC, rate,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, minBuffer * 2
                 )
-                val output = AudioTrack(
+                output = AudioTrack(
                     AudioManager.STREAM_MUSIC, rate,
                     AudioFormat.CHANNEL_OUT_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, minBuffer * 2,
@@ -225,7 +228,7 @@ class MainActivity : Activity() {
                 input.startRecording()
                 output.play()
                 runOnUiThread { status.text = "● LOCAL PREVIEW ACTIVE" }
-                val buffer = ShortArray(minBuffer / 2)
+                val buffer = ShortArray((minBuffer / 2).coerceAtLeast(512))
                 while (running) {
                     val count = input.read(buffer, 0, buffer.size)
                     if (count > 0) {
@@ -250,13 +253,19 @@ class MainActivity : Activity() {
                         output.write(buffer, 0, count)
                     }
                 }
-                input.stop()
-                output.stop()
-                input.release()
-                output.release()
+
             } catch (e: Exception) {
                 running = false
-                runOnUiThread { status.text = "Audio error: ${e.message}" }
+                runOnUiThread { status.text = "Audio error: ${e.message ?: "unknown"}" }
+            } finally {
+                try { if (input?.recordingState == AudioRecord.RECORDSTATE_RECORDING) input?.stop() } catch (_: Exception) {}
+                try { if (output?.playState == AudioTrack.PLAYSTATE_PLAYING) output?.stop() } catch (_: Exception) {}
+                try { input?.release() } catch (_: Exception) {}
+                try { output?.release() } catch (_: Exception) {}
+                if (recorder === input) recorder = null
+                if (player === output) player = null
+                running = false
+                runOnUiThread { if (status.text.toString().contains("ACTIVE")) status.text = "● STOPPED" }
             }
         }
     }
@@ -264,7 +273,8 @@ class MainActivity : Activity() {
     private fun stopVoice() {
         running = false
         try { recorder?.stop() } catch (_: Exception) {}
-        runOnUiThread { status.text = "● STOPPED" }
+        try { player?.pause() } catch (_: Exception) {}
+        runOnUiThread { status.text = "● STOPPING…" }
     }
 
     override fun onDestroy() {
