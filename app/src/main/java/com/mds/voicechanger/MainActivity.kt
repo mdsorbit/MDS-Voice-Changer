@@ -89,7 +89,7 @@ class MainActivity : Activity() {
         status = heading("● READY", 18f, Color.GREEN)
         layout.addView(status)
         layout.addView(heading("STUDIO CONTROLS", 17f, Color.WHITE))
-        layout.addView(heading("Pitch", 14f, Color.LTGRAY))
+        layout.addView(heading("Pitch shift", 14f, Color.LTGRAY))
         val pitchBar = SeekBar(this).apply {
             max = 240
             progress = 120
@@ -102,7 +102,7 @@ class MainActivity : Activity() {
             })
         }
         layout.addView(pitchBar)
-        layout.addView(heading("Timbre brightness (not true formant shifting)", 14f, Color.LTGRAY))
+        layout.addView(heading("Tone shaping (DSP filter; not formant preservation)", 14f, Color.LTGRAY))
         val brightnessBar = SeekBar(this).apply {
             max = 200
             progress = 100
@@ -229,27 +229,16 @@ class MainActivity : Activity() {
                 output.play()
                 runOnUiThread { status.text = "● LOCAL PREVIEW ACTIVE" }
                 val buffer = ShortArray((minBuffer / 2).coerceAtLeast(512))
+                val dsp = VoiceDspEngine(rate)
+                dsp.reset()
                 while (running) {
                     val count = input.read(buffer, 0, buffer.size)
                     if (count > 0) {
-                        if (robot) {
-                            for (i in 0 until count) {
-                                buffer[i] = ((buffer[i].toInt() / 2048) * 2048).toShort()
-                            }
-                        }
-                        output.setPlaybackRate((rate * pitch).roundToInt())
-                        val tone = brightness
-                        if (tone != 0f) {
-                            var low = 0f
-                            val alpha = if (tone > 0f) 0.18f else 0.55f
-                            val gain = if (tone > 0f) 1.0f + tone * 0.7f else 1.0f
-                            for (i in 0 until count) {
-                                val sample = buffer[i].toFloat()
-                                low += alpha * (sample - low)
-                                val shaped = if (tone > 0f) sample + (sample - low) * tone else low * (1.0f + tone * 0.35f)
-                                buffer[i] = (shaped * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-                            }
-                        }
+                        dsp.pitchRatio = pitch
+                        dsp.tone = brightness
+                        dsp.robotAmount = if (robot) 0.85f else 0f
+                        dsp.cartoonAmount = if (robot && pitch > 1.4f) 0.65f else 0f
+                        dsp.process(buffer, count)
                         output.write(buffer, 0, count)
                     }
                 }
