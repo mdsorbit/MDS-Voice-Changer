@@ -3,9 +3,8 @@ package com.mds.voicechanger
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
+import kotlin.math.pow
 
 /**
  * Real-time mono PCM voice DSP.
