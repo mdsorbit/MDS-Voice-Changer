@@ -1,0 +1,104 @@
+package com.mds.voicechanger
+
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.roundToInt
+
+/**
+ * Real-time, allocation-free mono PCM DSP for the local preview.
+ * Uses a dual-head modulated delay pitch shifter, resonant tone shaping,
+ * soft saturation and optional ring modulation. This is not a phase-vocoder
+ * or a formant-preserving speech transform.
+ */
+internal class VoiceDspEngine(sampleRate: Int = 44100) {
+    @Volatile var pitchRatio: Float = 1f
+    @Volatile var tone: Float = 0f
+    @Volatile var robotAmount: Float = 0f
+    @Volatile var cartoonAmount: Float = 0f
+
+    private val size = 4096
+    private val ring = FloatArray(size)
+    private var write = 0
+    private var phase = 0.0
+    private var phase2 = 0.5
+    private var low = 0f
+    private var band = 0f
+    private var lfo = 0.0
+    private val lfoStep = 2.0 * PI *  thirtyHz / sampleRate
+    private val maxDelay = size - 4
+    private val window = 0.5f
+
+    fun reset() {
+        ring.fill(0f)
+        write = 0
+        phase = 0.0
+        phase2 = 0.5
+        low = 0f
+        band = 0f
+        lfo = 0.0
+    }
+
+    fun process(samples: ShortArray, count: Int) {
+        val ratio = pitchRatio.coerceIn(0.65f, 1.8f)
+        val bright = tone.coerceIn(-0.8f, 0.8f)
+        val robot = robotAmount.coerceIn(0f, 1f)
+        val cartoon = cartoonAmount.coerceIn(0f, 1f)
+        val depth = (1f - ratio).toDouble()
+        val sweep = (maxDelay * 0.42).coerceAtLeast(64.0)
+        val center = maxDelay * 0.52
+        val inc = (1.0 - ratio.toDouble()).coerceIn(-0.8, 0.8)
+        val alpha = if (bright >= 0f) 0.12f else 0.38f
+        val ringStep = lfoStep * (1.0 + cartoon * 0.8)
+        for (i in 0 until count) {
+            val input = samples[i] / 32768f
+            ring[write] = input
+            val p1 = phase
+            val p2 = phase2
+            val d1 = center + (p1 * sweep)
+            val d2 = center + (p2 * sweep)
+            val a = readDelay(d1)
+            val b = readDelay(d2)
+            val w1 = (0.5 - 0.5 * cos(2.0 * PI * p1)).toFloat()
+            val w2 = (0.5 - 0.5 * cos(2.0 * PI * p2)).toFloat()
+            val denom = (w1 + w2).coerceAtLeast(0.001f)
+            var out = (a * w1 + b * w2) / denom
+            phase += inc / sweep
+            phase2 += inc / sweep
+            if (phase >= 1.0) phase -= 1.0
+            if (phase < 0.0) phase += 1.0
+            if (phase2 >= 1.0) phase2 -= 1.0
+            if (phase2 < 0.0) phase2 += 1.0
+
+            low += alpha * (out - low)
+            val high = out - low
+            out = if (bright >= 0f) out + high * bright * 1.7f
+                  else out * (1f + bright * 0.35f)
+            lfo += ringStep
+            if (lfo >= 2.0 * PI) lfo -= 2.0 * PI
+            if (robot > 0f) {
+                val carrier = sin(lfo * 7.0).toFloat()
+                out = out * (1f - robot) + out * carrier * robot
+            }
+            val drive = 1f + cartoon * 1.8f
+            out = (out * drive).coerceIn(-1.5f, 1.5f)
+            out = (out / (1f + 0.35f * kotlin.math.abs(out))) * (1f + 0.35f)
+            samples[i] = (out.coerceIn(-0.98f, 0.98f) * 32767f).roundToInt().toShort()
+            write = (write + 1) and (size - 1)
+        }
+    }
+
+    private fun readDelay(delay: Double): Float {
+        val d = delay.coerceIn(1.0, maxDelay.toDouble())
+        val pos = write - d
+        val base = kotlin.math.floor(pos).toInt()
+        val frac = (pos - base).toFloat()
+        val i0 = base and (size - 1)
+        val i1 = (i0 + 1) and (size - 1)
+        return ring[i0] * (1f - frac) + ring[i1] * frac
+    }
+
+    companion object {
+        private const val thirtyHz = 30.0
+    }
+}
